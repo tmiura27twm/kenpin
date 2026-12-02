@@ -34,6 +34,17 @@
   .menu-btn.tana{background:#6a1b9a;}
   .menu-btn.shukko{background:#ef6c00;}
   .menu-btn.miken{background:#c62828;}
+  .menu-btn.suii{background:#283593;}
+  /* 在庫推移 */
+  .scard{background:#fff;margin:8px 14px;border-radius:10px;box-shadow:0 1px 3px rgba(0,0,0,.12);padding:10px 12px;}
+  .sper{display:flex;gap:6px;margin:10px 0 4px;}
+  .sper button{flex:1;padding:8px;border:1px solid #c5cae9;background:#fff;border-radius:8px;font-weight:bold;color:#283593;font-size:14px;}
+  .sper button.on{background:#283593;color:#fff;border-color:#283593;}
+  .stiles{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0;}
+  .stiles div{background:#eceff1;border-radius:8px;padding:6px 2px;text-align:center;font-size:11px;color:#546e7a;}
+  .stiles b{display:block;font-size:18px;color:#263238;margin-top:2px;}
+  .slg{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:#546e7a;margin:6px 0 2px;}
+  .slg i{display:inline-block;width:12px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px;}
   /* 未検品リスト */
   .fbar{padding:6px 14px 0;}
   .fbar .lbl{font-size:12px;color:#607d8b;font-weight:bold;margin-bottom:4px;}
@@ -149,10 +160,11 @@
 <!-- メニュー -->
 <div id="home">
   <button class="menu-btn kenpin" onclick="openKenpin()">📦 検品<small>伝票QR → 商品を照合</small></button>
-  <button class="menu-btn stock" onclick="openStock()">🔍 在庫検索<small>商品バーコード → 在庫確認</small></button>
-  <button class="menu-btn tana" onclick="openTana()">🗂 配列検索<small>棚番 → 商品一覧</small></button>
+  <button class="menu-btn stock" onclick="openStock()">🔍 在庫検索<small>バーコード／商品CD → 在庫確認</small></button>
+  <button class="menu-btn suii" onclick="openSuii()">📈 在庫推移<small>バーコード／商品CD → 日ごとの在庫グラフ</small></button>
   <button class="menu-btn miken" onclick="openMiken()">📋 未検品リスト<small>日付・ルートで絞り込み</small></button>
   <button class="menu-btn shukko" onclick="openShukko()">🚚 出庫リスト<small>配送ルート別のピッキング</small></button>
+  <button class="menu-btn tana" onclick="openTana()">🗂 配列検索<small>棚番 → 商品一覧</small></button>
 </div>
 
 <!-- スキャン（共通） -->
@@ -190,6 +202,22 @@
       <div class="sub" id="sbiko" style="color:#bf6a00;"></div>
       <div class="sub" id="updated" style="color:#888;font-size:12px;"></div></div>
     <table><thead><tr><th>ロット</th><th class="r">在庫</th><th>使用期限</th><th>入荷日</th><th>備考</th></tr></thead><tbody id="lots"></tbody></table>
+  </div>
+</div>
+<!-- 在庫推移（バーコード／商品CD → 日ごとの在庫グラフ） -->
+<div id="suiiResult" style="display:none;">
+  <div id="suiiErr" style="display:none;padding:18px 14px;color:#c62828;font-weight:bold;font-size:16px;"></div>
+  <button id="suiiNext" style="display:none;width:calc(100% - 28px);margin:10px 14px 2px;padding:14px;border:0;border-radius:10px;background:#283593;color:#fff;font-size:17px;font-weight:bold;">🔄 次の商品</button>
+  <div class="scard" id="suiiCard" style="display:none;">
+    <div class="nm" id="suNm"></div>
+    <div class="sub">棚番 <span class="tana" id="suTana" style="background:#283593;"></span>　商品CD <span id="suCd"></span></div>
+    <div class="sper" id="suPer"><button data-d="30">1ヶ月</button><button data-d="90">3ヶ月</button><button data-d="0">1月から</button></div>
+    <div class="stiles"><div>現在在庫<b id="suNow"></b></div><div>平均<b id="suAvg"></b></div><div>最小/最大<b id="suMm"></b></div><div>在庫0の日<b id="suZero"></b></div></div>
+    <div class="slg"><span><i style="background:#1e88e5"></i>在庫（日末）</span><span id="suLgTek"><i style="background:none;border-top:2px dashed #e53935;height:0;width:14px;vertical-align:3px;"></i>適正 <b id="suTek"></b></span></div>
+    <div style="position:relative;height:210px;"><canvas id="suC1"></canvas></div>
+    <div class="slg" style="margin-top:10px;"><span><i style="background:#43a047"></i>仕入</span><span><i style="background:#fb8c00"></i>出荷</span><span id="suSum"></span></div>
+    <div style="position:relative;height:120px;"><canvas id="suC2"></canvas></div>
+    <div id="suNote" style="font-size:11px;color:#90a4ae;margin-top:8px;line-height:1.5;"></div>
   </div>
 </div>
 <!-- 配列検索（棚番→商品一覧） -->
@@ -385,25 +413,25 @@ function lookupLocal(qr){
 function setManualHint(){
   $("manualIn").placeholder=(app==="kenpin"&&mode==="denpyo")
     ?"読み取れない場合は伝票No.を入力"
-    :"読み取れない時は 1498… の番号を入力";
+    :((app==="suii"||app==="stock")?"商品CD または バーコードの番号を入力":"読み取れない時は 1498… の番号を入力");
 }
 
 /* ===== 画面遷移 ===== */
 function openKenpin(){app="kenpin";mode="denpyo";data=null;scanned={};lastCode="";document.body.className="kenpinmode qrmode";
   $("title").textContent="📦 検品";$("btnHome").style.display="inline-block";$("btnReset").style.display="inline-block";
-  $("home").style.display="none";$("scan").style.display="block";$("kenpinResult").style.display="block";$("stockResult").style.display="none";$("loading").style.display="none";$("tanaView").style.display="none";$("mikenView").style.display="none";
+  $("home").style.display="none";$("scan").style.display="block";$("kenpinResult").style.display="block";$("stockResult").style.display="none";$("loading").style.display="none";$("tanaView").style.display="none";$("suiiResult").style.display="none";$("mikenView").style.display="none";
   $("info").textContent="伝票QRを読み取ってください";$("tb").innerHTML="";$("done").style.display="none";$("msg").textContent="";
   setManualHint();preloadDenpyo();showMe();
   if(!hme){ openPicker(); } else { startScan(); }}
 function openStock(){app="stock";data=null;lastCode="";document.body.className="stockmode";
   $("title").textContent="🔍 在庫検索";$("btnHome").style.display="inline-block";$("btnReset").style.display="none";
-  $("home").style.display="none";$("scan").style.display="block";$("kenpinResult").style.display="none";$("stockResult").style.display="block";$("tanaView").style.display="none";$("mikenView").style.display="none";
-  $("card").style.display="none";$("btnNext").style.display="none";$("loading").style.display="none";$("stockErr").style.display="none";$("msg").textContent="商品のバーコードを読み取ってください";
+  $("home").style.display="none";$("scan").style.display="block";$("kenpinResult").style.display="none";$("stockResult").style.display="block";$("tanaView").style.display="none";$("suiiResult").style.display="none";$("mikenView").style.display="none";
+  $("card").style.display="none";$("btnNext").style.display="none";$("loading").style.display="none";$("stockErr").style.display="none";$("msg").textContent="商品のバーコードを読み取るか、商品CDを入力してください";
   setManualHint();preloadStock();showMe();startScan();}
 function openShukko(){stopScan();window.open(SHUKKO_URL,'_blank')||(location.href=SHUKKO_URL);}
 function goHome(){stopScan();app="home";lastCode="";document.body.className="";
   $("title").textContent="📋 メニュー";$("btnHome").style.display="none";$("loading").style.display="none";
-  $("home").style.display="block";$("scan").style.display="none";$("kenpinResult").style.display="none";$("stockResult").style.display="none";$("tanaView").style.display="none";$("mikenView").style.display="none";$("msg").textContent="";showMe();}
+  $("home").style.display="block";$("scan").style.display="none";$("kenpinResult").style.display="none";$("stockResult").style.display="none";$("tanaView").style.display="none";$("suiiResult").style.display="none";$("mikenView").style.display="none";$("msg").textContent="";showMe();}
 
 /* ===== スキャン結果の振り分け ===== */
 /* 同じ商品を続けて数える仕組み
@@ -423,6 +451,7 @@ function onScan(text,fmt){
   stillOnCode=true;
   lastCode=text;lastTime=now;
   if(app==="stock") lookupStock(text);
+  else if(app==="suii") lookupSuii(text);
   else if(app==="kenpin"){ if(mode==="denpyo")loadDenpyo(text); else matchItem(text); }
 }
 
@@ -679,15 +708,19 @@ window.onStIdx=function(resp){
     stIdx=rows;
   }catch(e){}
 };
-function stockLocalLookup(code){
+// opt を渡すと、バーコードではなく 商品CD（opt.cd＝頭の0を外したもの）／商品名（opt.name）で探す
+function stockLocalLookup(code,opt){
   if(!stRows)return null;
   const raw=normBC(code), gtin=extractGTIN(code)||"", cc=core12(code);
-  const match=(j,g)=>{const jj=normBC(j),gg=normBC(g);
+  const bc=(j,g)=>{const jj=normBC(j),gg=normBC(g);
     return (gtin&&gtin===gg)||(raw&&(raw===jj||raw===gg))||(cc&&(cc===core12(j)||cc===core12(g)));};
+  const match=opt
+    ?(j,g,r)=>(opt.cd==null||suCdNorm(gvCell(r,0))===opt.cd)&&(!opt.name||suName(gvCell(r,1))===suName(opt.name))
+    :(j,g)=>bc(j,g);
   let name="",tana="",cd="",tek="-",hat="-",biko="",getu="-",hoso="",lots={},order=[],total=0,found=false;
   for(let i=1;i<stRows.length;i++){
     const r=stRows[i];
-    if(!match(gvCell(r,3),gvCell(r,4)))continue;
+    if(!match(gvCell(r,3),gvCell(r,4),r))continue;
     found=true; cd=cd||gvCell(r,0); name=gvCell(r,1); tana=gvCell(r,2);
     tek=String(gvNum(r,8)); hat=String(gvNum(r,9)); biko=gvCell(r,10); getu=String(gvNum(r,13)); hoso=gvCell(r,14);
     const lot=gvCell(r,5)||"(ロット無)", qty=gvNum(r,6);
@@ -698,22 +731,170 @@ function stockLocalLookup(code){
     if(!stIdx)return null;                       // 索引未ロード→サーバー照会へ
     for(let i=1;i<stIdx.length;i++){
       const r=stIdx[i];
-      if(!match(gvCell(r,3),gvCell(r,4)))continue;
+      if(!match(gvCell(r,3),gvCell(r,4),r))continue;
       return {ok:true,商品CD:gvCell(r,0),商品名:gvCell(r,1),包装:gvCell(r,9),棚番:gvCell(r,2),在庫数:0,lots:[],
         適正数:String(gvNum(r,5)),発注数:String(gvNum(r,6)),備考:gvCell(r,7),先月出庫:String(gvNum(r,8)),updatedAt:""};
     }
-    return {ok:false,error:"該当商品なし",code:(gtin||raw)};
+    return {ok:false,error:"該当商品なし",code:(opt?String(code).trim():(gtin||raw))};
   }
   const arr=order.map(k=>lots[k]).sort((a,b)=>String(a.exp)<String(b.exp)?-1:String(a.exp)>String(b.exp)?1:(a.lot<b.lot?-1:1));
   return {ok:true,商品CD:cd,商品名:name,包装:hoso,棚番:tana,在庫数:total,lots:arr,
           適正数:tek,発注数:hat,備考:biko,先月出庫:getu,updatedAt:""};
+}
+/* ===== 在庫推移（商品バーコード／商品CD → 日ごとの在庫グラフ） =====
+   データはPCの zaiko_suii_build.py が毎日19:30に「在庫推移」タブへ送る（1品目1行）。
+   見たい品目の行だけを gviz の where で読むので、通信は1回・数KB。
+   今日の点だけは先読み済みの在庫検索（5分ごと更新）の在庫数で上書きして最新にする。 */
+let suCur=null, suDays=90, suC1=null, suC2=null, suWait=0;
+function loadChartJs(){ if(window.Chart||document.getElementById("chartjs"))return;
+  const s=document.createElement("script");s.id="chartjs";
+  s.src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js";document.head.appendChild(s);}
+function openSuii(){app="suii";data=null;lastCode="";document.body.className="stockmode";
+  $("title").textContent="📈 在庫推移";$("btnHome").style.display="inline-block";$("btnReset").style.display="none";
+  $("home").style.display="none";$("scan").style.display="block";$("kenpinResult").style.display="none";$("stockResult").style.display="none";
+  $("tanaView").style.display="none";$("mikenView").style.display="none";$("loading").style.display="none";
+  $("suiiResult").style.display="block";$("suiiCard").style.display="none";$("suiiNext").style.display="none";$("suiiErr").style.display="none";
+  $("msg").textContent="商品のバーコードを読み取るか、商品CDを入力してください";
+  setManualHint();preloadStock();loadChartJs();showMe();startScan();}
+// 商品CDの比較用（在庫検索タブは商品CDが数値で読まれ頭の0が消えるため、頭の0を外してそろえる）
+function suCdNorm(cd){ return String(cd==null?"":cd).trim().replace(/^0+(?=.)/,"").toLowerCase(); }
+function suName(s){ return String(s||"").replace(/\s+/g," ").trim(); }
+// 商品CDで探す。頭の0違いで同じ番号になる別商品（例 00290019 と 290019）があるため、商品名ごとに分けて返す
+function suInfoByCd(t){
+  const k=suCdNorm(t), by={}, order=[];
+  if(stRows) for(let i=1;i<stRows.length;i++){ const r=stRows[i];
+    if(suCdNorm(gvCell(r,0))!==k) continue;
+    const nm=gvCell(r,1);
+    if(!by[nm]){ by[nm]={商品CD:gvCell(r,0),商品名:nm,棚番:gvCell(r,2),包装:gvCell(r,14),適正数:String(gvNum(r,8)),在庫数:0}; order.push(nm); }
+    by[nm].在庫数+=gvNum(r,6); }
+  if(stIdx) for(let i=1;i<stIdx.length;i++){ const r=stIdx[i];     // 在庫0の商品は索引から
+    if(suCdNorm(gvCell(r,0))!==k) continue;
+    const nm=gvCell(r,1);
+    if(!by[nm]){ by[nm]={商品CD:gvCell(r,0),商品名:nm,棚番:gvCell(r,2),包装:gvCell(r,9),適正数:String(gvNum(r,5)),在庫数:0}; order.push(nm); } }
+  return order.map(nm=>by[nm]);
+}
+// 同じ番号の商品が複数ある時は選んでもらう
+function suChoose(list){
+  $("suiiErr").innerHTML='同じ商品CDの商品が複数あります。どちらですか？'
+    +list.map((x,i)=>'<button data-i="'+i+'" style="display:block;width:100%;margin-top:8px;padding:12px;border:1px solid #c5cae9;border-radius:8px;background:#fff;color:#283593;font-size:15px;font-weight:bold;text-align:left;">'
+      +esc2(x.商品名)+(x.包装?' / '+esc2(x.包装):'')+'<span style="float:right;color:#546e7a;">在庫 '+x.在庫数+'</span></button>').join('');
+  $("suiiErr").style.display="block";$("suiiNext").style.display="block";$("scan").style.display="none";
+  $("suiiErr").querySelectorAll("button").forEach(b=>b.onclick=()=>{ $("suiiErr").style.display="none"; suShow(list[+b.dataset.i]); });
+}
+function suiiErr(m){ $("suiiErr").textContent="⚠ "+m;$("suiiErr").style.display="block";$("suiiNext").style.display="block";$("scan").style.display="none"; }
+async function lookupSuii(code){
+  stopScan();
+  $("suiiCard").style.display="none";$("suiiErr").style.display="none";$("suiiNext").style.display="none";
+  if(!stRows&&!stIdx){                                   // 起動直後で在庫データ未着→少し待って再試行
+    $("msg").textContent="在庫データを読み込み中…";
+    setTimeout(()=>{ if(app==="suii") lookupSuii(code); },800); return; }
+  const t=String(code).trim(); let info=null;
+  const isCd=normBC(t).length<12 || /[A-Za-z]/.test(t);               // 短い番号・英字入り＝商品CD
+  if(isCd){ const list=suInfoByCd(t);
+    if(list.length>1){ suChoose(list); return; }
+    info=list[0]||null; }
+  if(!info){ const j=stockLocalLookup(t); if(j&&j.ok) info=j; }        // バーコード
+  // 英字入りの商品CDは在庫検索タブで空になるので、推移タブを商品CDで直接引く（在庫数は推移の最終値）
+  if(!info && isCd) info={商品CD:t,商品名:"",棚番:"",包装:"",適正数:"",在庫数:null};
+  if(!info){ suiiErr("該当する商品がありません（"+t+"）"); return; }
+  suShow(info);
+}
+async function suShow(info){
+  showLoad();
+  const res=await suFetch(info);
+  hideLoad();$("suiiResult").style.display="block";
+  if(!res){ suiiErr((info.商品名?info.商品名+"：推移データがありません（今年動きのない品目、または通信エラー）"
+                                  :"該当する商品がありません（"+info.商品CD+"）")); return; }
+  if(!info.商品名) info.商品名=res.name;
+  suCur=Object.assign({info:info},res); $("scan").style.display="none"; renderSuii();
+}
+async function suFetch(info){
+  let sid=localStorage.getItem("dataSsId");
+  if(!sid){ const j=await jsonp({}); if(j&&j.dataSsId){ sid=j.dataSsId; localStorage.setItem("dataSsId",sid); } }
+  if(!sid) return null;
+  return await new Promise(res=>{
+    const cb="su"+Date.now(); let done=false, s=null, tm=null;
+    const fin=v=>{ if(done)return; done=true; clearTimeout(tm); delete window[cb]; if(s&&s.parentNode)s.remove(); res(v); };
+    window[cb]=resp=>{ try{
+      if(resp.status!=="ok"){ fin(null); return; }
+      const rows=resp.table.rows.map(r=>[0,1,2,3,4].map(i=>gvCell(r,i)));
+      if(!rows.length){ fin(null); return; }
+      const nm=suName(info.商品名);                      // 頭の0違いで同じキーの別商品がある時は名前で選ぶ
+      fin(suParse(rows.find(r=>suName(r[4])===nm)||rows[0]));
+    }catch(e){ fin(null); } };
+    const cd=String(info.商品CD||"").trim();
+    const q=cd ? "select B,C,D,E,F where lower(A)='k"+suCdNorm(cd).replace(/'/g,"")+"'"
+               : "select B,C,D,E,F where F='"+suName(info.商品名).replace(/'/g,"")+"'";   // 英字CD（gvizで空）は名前で
+    s=document.createElement("script");
+    s.src="https://docs.google.com/spreadsheets/d/"+sid+"/gviz/tq?headers=0&sheet="+encodeURIComponent("在庫推移")
+         +"&tq="+encodeURIComponent(q)+"&tqx=responseHandler:"+cb+"&_="+Date.now();
+    s.onerror=()=>fin(null);
+    tm=setTimeout(()=>fin(null),20000);
+    document.body.appendChild(s);
+  });
+}
+// "20260101|74*3,72" → 日ごとの配列。仕入・出荷は "日目:数量" の飛び飛び
+function suParse(r){
+  const p=String(r[0]||"").split("|"); if(p.length<2) return null;
+  const y=+p[0].slice(0,4), m=+p[0].slice(4,6)-1, d=+p[0].slice(6,8);
+  const st=[]; p[1].split(",").forEach(t=>{ if(!t)return; const a=t.split("*"); for(let i=0;i<(+a[1]||1);i++) st.push(+a[0]); });
+  const sp=s=>{ const a=new Array(st.length).fill(0);
+    String(s||"").split(",").forEach(t=>{ if(!t)return; const b=t.split(":"); if(+b[0]<a.length) a[+b[0]]=+b[1]; }); return a; };
+  return {dates:st.map((_,i)=>new Date(y,m,d+i)), stock:st, inq:sp(r[1]), outq:sp(r[2]), flag:r[3]==="x", name:r[4]||""};
+}
+function renderSuii(){
+  if(!window.Chart){                                     // グラフ部品の読込待ち（最大6秒）
+    if(++suWait>20){ suWait=0; suiiErr("グラフ部品を読み込めませんでした（電波を確認してください）"); return; }
+    setTimeout(renderSuii,300); return; }
+  suWait=0;
+  const c=suCur, info=c.info;
+  // 今日の点：19:30更新前は昨日までなので足す。今日の値は在庫検索の最新在庫数を使う
+  const today=new Date(); today.setHours(0,0,0,0);
+  const live=(info.在庫数==null)?c.stock[c.stock.length-1]:(Number(info.在庫数)||0);
+  if(!c._live){
+    let last=c.dates[c.dates.length-1];
+    while(last<today){ const nx=new Date(last.getFullYear(),last.getMonth(),last.getDate()+1);
+      c.dates.push(nx); c.stock.push(c.stock[c.stock.length-1]); c.inq.push(0); c.outq.push(0); last=nx; }
+    if(+last===+today) c.stock[c.stock.length-1]=live;
+    c._live=true; }
+  const n=c.dates.length, from=suDays?Math.max(0,n-suDays):0;
+  const D=c.dates.slice(from), S=c.stock.slice(from), I=c.inq.slice(from), O=c.outq.slice(from);
+  const W="日月火水木金土";
+  const lab=D.map(d=>(d.getMonth()+1)+"/"+d.getDate());
+  const work=S.filter((v,i)=>D[i].getDay()!==0);       // 日曜は除いて集計
+  const tek=Number(info.適正数)||0;
+  $("suNm").textContent=info.商品名+(info.包装?" / "+info.包装:"");
+  $("suTana").textContent=info.棚番||"-"; $("suCd").textContent=info.商品CD||"-";
+  $("suNow").textContent=live; $("suNow").style.color=live>0?"#263238":"#c62828";
+  $("suAvg").textContent=work.length?Math.round(work.reduce((a,b)=>a+b,0)/work.length):"-";
+  $("suMm").textContent=S.length?(Math.min(...S)+"/"+Math.max(...S)):"-";
+  const z=work.filter(v=>v<=0).length; $("suZero").textContent=z+"日"; $("suZero").style.color=z?"#c62828":"#263238";
+  $("suTek").textContent=tek; $("suLgTek").style.display=tek?"inline":"none";
+  $("suSum").textContent="期間計 仕入 "+I.reduce((a,b)=>a+b,0)+" ／ 出荷 "+O.reduce((a,b)=>a+b,0);
+  $("suNote").innerHTML="過去の在庫は伝票（仕入・売上・入出庫）から計算で復元した値です。今日の値は在庫検索と同じ最新の在庫数。推移データは毎日19:30更新。"
+    +(c.flag?'<br><span style="color:#e65100;font-weight:bold;">⚠ この品目は伝票以外の動きがあり、計算が合わない日があります（参考値）</span>':"");
+  document.querySelectorAll("#suPer button").forEach(b=>b.className=(+b.dataset.d===suDays)?"on":"");
+  const tt={callbacks:{title:it=>{const d=D[it[0].dataIndex];return (d.getMonth()+1)+"/"+d.getDate()+"（"+W[d.getDay()]+"）";}}};
+  const ax={x:{grid:{display:false},ticks:{maxTicksLimit:7,maxRotation:0,font:{size:11}}},y:{beginAtZero:true,ticks:{font:{size:11}},grid:{color:"#eceff1"}}};
+  if(suC1)suC1.destroy(); if(suC2)suC2.destroy();
+  const ds=[{label:"在庫",data:S,borderColor:"#1e88e5",backgroundColor:"rgba(30,136,229,.12)",fill:true,borderWidth:2,pointRadius:0,tension:0}];
+  if(tek) ds.push({label:"適正",data:S.map(()=>tek),borderColor:"#e53935",borderDash:[5,4],borderWidth:1.5,pointRadius:0,fill:false});
+  $("suiiCard").style.display="block";$("suiiNext").style.display="block";   // 先に表示（非表示のままだとグラフの幅が0になる）
+  suC1=new Chart($("suC1"),{type:"line",data:{labels:lab,datasets:ds},
+    options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:"index",intersect:false},
+      plugins:{legend:{display:false},tooltip:tt},scales:ax}});
+  suC2=new Chart($("suC2"),{type:"bar",data:{labels:lab,datasets:[
+      {label:"仕入",data:I,backgroundColor:"#43a047",maxBarThickness:8},
+      {label:"出荷",data:O,backgroundColor:"#fb8c00",maxBarThickness:8}]},
+    options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:"index",intersect:false},
+      plugins:{legend:{display:false},tooltip:tt},scales:ax}});
 }
 /* ===== 未検品リスト（日付・ルートで絞り込み。先読み済みデータだけで動く＝通信なし） ===== */
 function openMiken(){
   stopScan();app="miken";document.body.className="";
   $("title").textContent="📋 未検品リスト";$("btnHome").style.display="inline-block";$("btnReset").style.display="none";
   $("home").style.display="none";$("scan").style.display="none";$("kenpinResult").style.display="none";
-  $("stockResult").style.display="none";$("tanaView").style.display="none";$("loading").style.display="none";
+  $("stockResult").style.display="none";$("tanaView").style.display="none";$("suiiResult").style.display="none";$("loading").style.display="none";
   $("mikenView").style.display="block";$("msg").textContent="";
   mikDaySel=null;mikSel=null;mikNewOnly=false;$("mikPanel").style.display="none";
   preloadDenpyo();buildMiken();startMikenAuto();showMe();
@@ -869,7 +1050,7 @@ function openTana(){
   stopScan();app="tana";document.body.className="";
   $("title").textContent="🗂 配列検索";$("btnHome").style.display="inline-block";$("btnReset").style.display="none";
   $("home").style.display="none";$("scan").style.display="none";$("kenpinResult").style.display="none";
-  $("stockResult").style.display="none";$("loading").style.display="none";$("mikenView").style.display="none";$("tanaView").style.display="block";
+  $("stockResult").style.display="none";$("loading").style.display="none";$("mikenView").style.display="none";$("suiiResult").style.display="none";$("tanaView").style.display="block";
   $("msg").textContent="";tanaSelP=null;tanaMap=null;
   preloadStock();buildTana();showMe();
 }
@@ -951,9 +1132,30 @@ function renderTanaList(shelf,from){                           // 3画面目：�
   $("tanaSum").textContent=shelf+"：全 "+items.length+" 品目（在庫あり "+n+"）";
 }
 
-async function lookupStock(code){
+// 在庫検索：バーコード読取に加えて、商品CDの手入力でも引ける（name は同じ番号の商品が複数ある時に選んだ商品名）
+async function lookupStock(code,name){
   stopScan();
   $("card").style.display="none";$("stockErr").style.display="none";$("btnNext").style.display="none";
+  const t=String(code).trim();
+  if(name!=null || normBC(t).length<12 || /[A-Za-z]/.test(t)){   // 12桁未満・英字入り＝商品CD
+    if(!stRows){                                   // 起動直後で在庫データ未着→少し待って再試行
+      $("msg").textContent="在庫データを読み込み中…";
+      setTimeout(()=>{ if(app==="stock") lookupStock(code,name); },800); return; }
+    let j=null;
+    if(name!=null) j=stockLocalLookup(t,{cd:suCdNorm(t),name:name});
+    else{
+      const list=suInfoByCd(t);
+      if(list.length>1){ stockChoose(t,list); return; }
+      if(list.length===1) j=stockLocalLookup(t,{cd:suCdNorm(t),name:list[0].商品名});
+      else if(/[A-Za-z]/.test(t)){                 // 英字入りCDは在庫検索タブで空になる→推移タブで商品名を調べて名前で探す
+        showLoad(); const r=await suFetch({商品CD:t,商品名:""}); hideLoad();
+        if(r&&r.name) j=stockLocalLookup(t,{name:r.name});
+        if(j&&j.ok&&!j.商品CD) j.商品CD=t;              // 在庫検索タブでは空なので入力したCDを表示
+      }
+    }
+    if(!j||!j.ok) j={ok:false,error:"該当商品なし（商品CD "+t+"）"};
+    renderStock(j); return;
+  }
   let j=stockLocalLookup(code);                  // 先読み済みなら一瞬で表示
   if(!j){
     showLoad();                                   // 未ロード時のみ従来のサーバー照会（照会中表示）
@@ -962,6 +1164,14 @@ async function lookupStock(code){
     hideLoad();
   }
   renderStock(j);
+}
+// 頭の0違いで同じ番号になる別商品（例 00290019 と 290019）は選んでもらう
+function stockChoose(t,list){
+  $("stockErr").innerHTML='同じ商品CDの商品が複数あります。どちらですか？'
+    +list.map((x,i)=>'<button data-i="'+i+'" style="display:block;width:100%;margin-top:8px;padding:12px;border:1px solid #b2dfdb;border-radius:8px;background:#fff;color:#00695c;font-size:15px;font-weight:bold;text-align:left;">'
+      +esc2(x.商品名)+(x.包装?' / '+esc2(x.包装):'')+'<span style="float:right;color:#546e7a;">在庫 '+x.在庫数+'</span></button>').join('');
+  $("stockErr").style.display="block";$("btnNext").style.display="block";
+  $("stockErr").querySelectorAll("button").forEach(b=>b.onclick=()=>lookupStock(t,list[+b.dataset.i].商品名));
 }
 function renderStock(j){
   $("stockResult").style.display="block";
@@ -1236,7 +1446,10 @@ $("mikClear").onclick=()=>{ mikDaySel=null;mikSel=null;mikNewOnly=false;buildMik
 $("btnManual").onclick=manualGo;
 $("manualIn").addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();manualGo();}});
 $("btnNext").onclick=()=>{$("card").style.display="none";$("btnNext").style.display="none";$("stockErr").style.display="none";$("loading").style.display="none";
-  $("scan").style.display="block";$("msg").textContent="商品のバーコードを読み取ってください";lastCode="";preloadStock();startScan();};
+  $("scan").style.display="block";$("msg").textContent="商品のバーコードを読み取るか、商品CDを入力してください";lastCode="";preloadStock();startScan();};
+document.querySelectorAll("#suPer button").forEach(b=>b.onclick=()=>{ suDays=+b.dataset.d; if(suCur)renderSuii(); });
+$("suiiNext").onclick=()=>{$("suiiCard").style.display="none";$("suiiNext").style.display="none";$("suiiErr").style.display="none";
+  $("scan").style.display="block";$("msg").textContent="商品のバーコードを読み取るか、商品CDを入力してください";lastCode="";preloadStock();startScan();};
 $("btnReset").onclick=()=>{data=null;scanned={};mode="denpyo";lastCode="";document.body.className="kenpinmode qrmode";
   $("info").textContent="伝票QRを読み取ってください";$("tb").innerHTML="";$("done").style.display="none";$("msg").textContent="";
   setManualHint();preloadDenpyo();};
