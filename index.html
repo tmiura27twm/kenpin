@@ -152,9 +152,27 @@
   .spinner{width:46px;height:46px;border:5px solid #cce8e3;border-top-color:#00695c;border-radius:50%;margin:0 auto;animation:spin .8s linear infinite;}
   @keyframes spin{to{transform:rotate(360deg);}}
   #stockErr{display:none;padding:18px 14px;color:#c62828;font-weight:bold;font-size:16px;}
+
+/* ===== ログイン（2026/12）===== */
+#loginBox{position:fixed;inset:0;z-index:200;background:#eceff1;display:none;align-items:flex-start;justify-content:center;padding-top:12vh;}
+#loginBox .lb{background:#fff;border-radius:14px;box-shadow:0 2px 12px rgba(0,0,0,.2);padding:22px 20px;width:min(340px,90vw);}
+#loginBox h2{font-size:20px;margin:0 0 14px;color:#37474f;text-align:center;}
+#loginBox input{width:100%;box-sizing:border-box;padding:12px;margin:6px 0;border:1px solid #b0bec5;border-radius:8px;font-size:17px;}
+#loginBox button{width:100%;padding:13px;margin-top:10px;border:0;border-radius:8px;background:#00695c;color:#fff;font-size:17px;font-weight:bold;}
+#loginBox button:disabled{opacity:.6;}
+#loginErr{color:#c62828;font-size:14px;min-height:20px;margin-top:8px;text-align:center;}
+#loginInfo{text-align:center;font-size:12px;color:#78909c;padding:10px 0 16px;}
+#loginInfo a{color:#546e7a;margin-left:8px;}
 </style>
 </head>
 <body>
+<div id="loginBox"><form class="lb" onsubmit="doLogin();return false;">
+  <h2>🏭 倉庫ツール ログイン</h2>
+  <input id="loginId" autocomplete="username" placeholder="ID" autocapitalize="off">
+  <input id="loginPw" type="password" autocomplete="current-password" placeholder="パスワード">
+  <button id="loginBtn" type="submit">ログイン</button>
+  <div id="loginErr"></div>
+</form></div>
 <header><span id="title">📋 メニュー</span><span><button id="meBtn" style="display:none;" onclick="openPicker()"></button><button id="btnHome" onclick="goHome()">≡ メニュー</button></span></header>
 
 <!-- メニュー -->
@@ -165,6 +183,7 @@
   <button class="menu-btn miken" onclick="openMiken()">📋 未検品リスト<small>日付・ルートで絞り込み</small></button>
   <button class="menu-btn shukko" onclick="openShukko()">🚚 出庫リスト<small>配送ルート別のピッキング</small></button>
   <button class="menu-btn tana" onclick="openTana()">🗂 配列検索<small>棚番 → 商品一覧</small></button>
+  <div id="loginInfo"></div>
 </div>
 
 <!-- スキャン（共通） -->
@@ -265,6 +284,55 @@ const APPS_URL = "https://script.google.com/macros/s/AKfycbxe7-GFzt6NF3TzfaIOfM-
 const SHUKKO_URL = "https://script.google.com/macros/s/AKfycbzMRldtxxFBD3rJKIEEz9-HnpcawxGGm4h84CPG09fnVXg2TKPfMtUhR_zks7GT-4Qu/exec";
 const OUT_SS = "1seWjCprsG-jSVH2RtrcSbOxO59WFAbW7ijiMNrMpbeM";   // 出庫スプシ（伝票一覧・検品済ログを直読み＝照会を高速化）
 const ACCESS_PIN = "";
+// ▼ ログイン（2026/12）：ツールログインGASのウェブアプリURL
+const AUTH_URL = "https://script.google.com/macros/s/AKfycbzFsF02jN7c4hec4ZRg2f8aTAc0E99nhjZ1YalHFNsn2edaVxh4PEFVlVpodNbL9PGZ/exec";
+const AUTH_APP = "soko";
+const AUTH_KEY = "toolAuth";            // 営業ツールと同じ置き場所（同じ人なら両方で使える）
+function authGet(){ try{ const a=JSON.parse(localStorage.getItem(AUTH_KEY)||"null");
+  return (a&&a.token&&a.exp>Date.now()&&a[AUTH_APP])?a:null; }catch(e){ return null; } }
+function authTok(){ const a=authGet(); return a?a.token:""; }
+// スプレッドシートの読み先（gviz）をツールログイン経由にする：…/gviz/tq の代わりに使う
+function gvBase(ss){ return AUTH_URL+"?a=gv&app="+AUTH_APP+"&ss="+ss+"&t="+encodeURIComponent(authTok())+"&_q="; }
+function showLogin(msg){
+  stopScan&&stopScan();
+  $("loginBox").style.display="flex"; $("loginErr").textContent=msg||"";
+  setTimeout(()=>{ try{ ($("loginId").value?$("loginPw"):$("loginId")).focus(); }catch(e){} },50);
+}
+// データの出口でログインが切れていると言われた時（中継・検品GASから呼ばれる）
+window.toolAuthExpired=function(msg){
+  if($("loginBox").style.display==="flex") return;
+  try{ localStorage.removeItem(AUTH_KEY); }catch(e){}
+  showLogin(msg||"もう一度ログインしてください");
+};
+async function doLogin(){
+  const id=$("loginId").value.trim(), pw=$("loginPw").value;
+  if(!id||!pw){ $("loginErr").textContent="IDとパスワードを入れてください"; return; }
+  $("loginBtn").disabled=true; $("loginErr").textContent="確認中…";
+  try{
+    const r=await fetch(AUTH_URL,{method:"POST",body:JSON.stringify({a:"login",id:id,pw:pw,app:AUTH_APP})});
+    const j=await r.json();
+    if(!j.ok){ $("loginErr").textContent=j.error||"ログインできません"; return; }
+    localStorage.setItem(AUTH_KEY,JSON.stringify(j));
+    location.reload();
+  }catch(e){ $("loginErr").textContent="通信エラー。電波を確認してください"; }
+  finally{ $("loginBtn").disabled=false; }
+}
+function doLogout(){
+  if(!confirm("ログアウトしますか？")) return;
+  try{ localStorage.removeItem(AUTH_KEY); }catch(e){}
+  location.reload();
+}
+// 起動時の確認：無効になった人・期限が近い通行証の延長
+function authCheck(){
+  const cb="ac"+Date.now(), s=document.createElement("script");
+  window[cb]=j=>{ delete window[cb]; s.remove();
+    if(!j||!j.ok){ if(j&&j.error) window.toolAuthExpired(j.error); return; }
+    if(j.token){ try{ localStorage.setItem(AUTH_KEY,JSON.stringify(j)); }catch(e){} }
+  };
+  s.src=AUTH_URL+"?a=check&app="+AUTH_APP+"&t="+encodeURIComponent(authTok())+"&callback="+cb;
+  s.onerror=()=>{ delete window[cb]; s.remove(); };      // 電波が無い時は何もしない（使い続けられる）
+  document.body.appendChild(s);
+}
 
 let app="home";          // home / kenpin / stock
 let mode="denpyo";       // 検品サブ: denpyo / item
@@ -308,8 +376,9 @@ function jsonp(params){return new Promise(res=>{
     if(s.parentNode)s.remove();
     res(v);
   };
-  window[name]=d=>finish(d);
+  window[name]=d=>{ if(d&&d.auth) window.toolAuthExpired(d.error); finish(d); };
   const s=document.createElement('script');
+  params=Object.assign({},params,{t:authTok()});
   s.src=APPS_URL+'?'+Object.entries(params).map(([k,v])=>k+'='+encodeURIComponent(v)).join('&')+'&callback='+name;
   s.onerror=()=>finish({ok:false,error:'通信エラー'});
   const tm=setTimeout(()=>finish({ok:false,error:'タイムアウト'}),JSONP_TIMEOUT_MS);
@@ -339,7 +408,7 @@ function gvNum(row,i){const c=row.c[i];return (c&&c.v!=null)?Number(c.v):0;}
 function preloadDenpyo(force){
   const now=Date.now();
   if(!force && dnRows && now-dnLoadedAt<5*60*1000) return;   // 5分以内なら再利用
-  const base="https://docs.google.com/spreadsheets/d/"+OUT_SS+"/gviz/tq";
+  const base=gvBase(OUT_SS)+"";
   const load=src=>{const s=document.createElement("script");s.src=src;s.onerror=()=>{};document.body.appendChild(s);};
   load(base+"?headers=0&sheet="+encodeURIComponent("伝票一覧")+"&tqx=responseHandler:onDnBody");
   load(base+"?headers=0&sheet="+encodeURIComponent("検品済ログ")+"&tqx=responseHandler:onDnLog");
@@ -665,7 +734,7 @@ function preloadStock(force){
   const now=Date.now();
   if(!force && stRows && now-stLoadedAt<5*60*1000) return;   // 5分以内なら再利用
   const go=id=>{
-    const base="https://docs.google.com/spreadsheets/d/"+id+"/gviz/tq";
+    const base=gvBase(id)+"";
     const load=src=>{const s=document.createElement("script");s.src=src;s.onerror=()=>{};document.body.appendChild(s);};
     load(base+"?headers=0&sheet="+encodeURIComponent("在庫検索")+"&tqx=responseHandler:onStBody");
     load(base+"?headers=0&sheet="+encodeURIComponent("商品索引")+"&tqx=responseHandler:onStIdx");
@@ -826,7 +895,7 @@ async function suFetch(info){
     const q=cd ? "select B,C,D,E,F where lower(A)='k"+suCdNorm(cd).replace(/'/g,"")+"'"
                : "select B,C,D,E,F where F='"+suName(info.商品名).replace(/'/g,"")+"'";   // 英字CD（gvizで空）は名前で
     s=document.createElement("script");
-    s.src="https://docs.google.com/spreadsheets/d/"+sid+"/gviz/tq?headers=0&sheet="+encodeURIComponent("在庫推移")
+    s.src=gvBase(sid)+"?headers=0&sheet="+encodeURIComponent("在庫推移")
          +"&tq="+encodeURIComponent(q)+"&tqx=responseHandler:"+cb+"&_="+Date.now();
     s.onerror=()=>fin(null);
     tm=setTimeout(()=>fin(null),20000);
@@ -910,7 +979,7 @@ function startMikenAuto(){
 /* 未検品一覧だけを取り直す（伝票一覧まで読むと重いので分離）。script要素は使い終わったら破棄 */
 function refreshMiken(){
   const sc=document.createElement("script");
-  sc.src="https://docs.google.com/spreadsheets/d/"+OUT_SS+"/gviz/tq?headers=0&sheet="
+  sc.src=gvBase(OUT_SS)+"?headers=0&sheet="
         +encodeURIComponent("未検品一覧")+"&tqx=responseHandler:onDnMik&_="+Date.now();
   sc.onload=sc.onerror=()=>sc.remove();
   document.body.appendChild(sc);
@@ -1430,9 +1499,17 @@ async function toggleTorch(){
 // アプリ化（Service Worker登録）
 if('serviceWorker' in navigator){ navigator.serviceWorker.register('sw.js').catch(()=>{}); }
 // 起動直後から在庫データを先読み（在庫検索を開く前に準備完了→最初のスキャンから即表示）
-preloadStock();
+// ログイン（2026/12）：していなければログイン画面。していれば裏で確認して、いつもどおり始める
+if(!authGet()){
+  showLogin("");
+}else{
+  const a=authGet();
+  $("loginInfo").innerHTML="ログイン中："+String(a.name||a.id).replace(/[<>&]/g,"")+'<a href="#" onclick="doLogout();return false;">ログアウト</a>';
+  authCheck();
+  preloadStock();
+}
 // 前回アプリを閉じた時に送りきれなかった検品記録があれば、起動時に送る
-qBadge(); if(doneQ.length) flushQ();
+qBadge(); if(doneQ.length&&authGet()) flushQ();
 
 $("btnScan").onclick=startScan;
 $("btnTorch").onclick=toggleTorch;
